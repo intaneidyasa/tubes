@@ -19,8 +19,6 @@ class Objek {
   final String label;
   final double skor;
   final Rect kotak; // koordinat dalam gambar 640x640
-  Color? warna;
-  String? teks;
 }
 
 class Model {

@@ -1,15 +1,34 @@
 import 'dart:convert';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
-import 'daftar_wajah.dart';
 import 'main.dart';
+
+final _tes = AudioPlayer();
 
 class Profil extends StatelessWidget {
   const Profil({super.key});
 
-  // Penghuni didaftarkan lewat kamera live, bukan galeri
-  void tambah(BuildContext context) => Navigator.push(
-      context, MaterialPageRoute(builder: (_) => const DaftarWajah()));
+  Future<void> tambah(BuildContext context) async {
+    // Foto dikecilkan lalu disimpan di Firestore, tidak perlu Firebase Storage
+    final foto = await ImagePicker()
+        .pickImage(source: ImageSource.gallery, maxWidth: 400, maxHeight: 400, imageQuality: 60);
+    if (foto == null || !context.mounted) return;
+    var nama = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Nama penghuni'),
+        content: TextField(autofocus: true, onChanged: (v) => nama = v),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    if (ok != true || nama.trim().isEmpty) return;
+    await penghuni.add({'nama': nama.trim(), 'foto': base64Encode(await foto.readAsBytes())});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,9 +42,32 @@ class Profil extends StatelessWidget {
         stream: userDoc.snapshots(),
         builder: (context, snap) {
           final data = snap.data?.data();
-          final int detik = data?['batasDetik'] ?? 30;
+          final int detik = data?['batasDetik'] ?? 15;
           void simpan(Map<String, dynamic> m) => userDoc.set(m, SetOptions(merge: true));
           return kartu(Column(children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_active, color: biru),
+              title: const Text('Alarm suara'),
+              subtitle: const Text('Aktif atau nonaktif'),
+              value: data?['alarmAktif'] ?? true,
+              onChanged: (v) => simpan({'alarmAktif': v}),
+            ),
+            ListTile(
+              leading: const Icon(Icons.volume_up, color: biru),
+              title: const Text('Tes suara alarm'),
+              onTap: () => bunyikan(_tes, 'siren.mpeg').catchError((e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Suara gagal: $e')));
+                }
+              }),
+            ),
+            SwitchListTile(
+              title: const Text('Mode tamu'),
+              subtitle: const Text('Matikan alarm saat ada tamu'),
+              value: data?['modeTamu'] ?? false,
+              onChanged: (v) => simpan({'modeTamu': v}),
+            ),
             ListTile(
               title: const Text('Batas waktu di depan pintu'),
               trailing: DropdownButton<int>(
@@ -59,6 +101,43 @@ class Profil extends StatelessWidget {
               ),
             )),
         ]),
+      ),
+      judul('Data'),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red, minimumSize: const Size.fromHeight(50)),
+        icon: const Icon(Icons.delete_sweep),
+        label: const Text('Reset semua riwayat'),
+        onPressed: () async {
+          if (!await konfirmasi(context, 'Hapus SEMUA riwayat dan videonya?')) return;
+          final semua = await riwayat.get();
+          for (final d in semua.docs) {
+            await hapusKejadian(d);
+          }
+        },
+      ),
+      judul('Tentang Aplikasi'),
+      kartu(const ListTile(
+        leading: Icon(Icons.shield, color: toska),
+        title: Text('Jaga Pintu'),
+        subtitle: Text(
+            'Aplikasi keamanan rumah berbasis computer vision yang mendeteksi aktivitas mencurigakan di depan pintu, membunyikan alarm, dan mencatat riwayat.'),
+      )),
+      judul('Pengembang'),
+      for (final p in const [
+        ('Intan Pratama Meidyasari', '1062539'),
+        ('Tiara Citra Lestari', '1062558'),
+      ])
+        kartu(ListTile(
+          leading: CircleAvatar(
+              backgroundColor: biru, foregroundColor: Colors.white, child: Text(p.$1[0])),
+          title: Text(p.$1),
+          subtitle: Text(p.$2),
+        )),
+      const Text(
+        'Mahasiswa Prodi D4 Teknologi Rekayasa Perangkat Lunak,\nJurusan Informatika dan Bisnis,\nPoliteknik Manufaktur Negeri Bangka Belitung',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: Colors.blueGrey),
       ),
     ]);
   }
