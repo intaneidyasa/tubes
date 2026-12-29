@@ -1,14 +1,24 @@
 import 'dart:convert';
-import 'package:audioplayers/audioplayers.dart';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'main.dart';
-
-final _tes = AudioPlayer();
 
 class Profil extends StatelessWidget {
   const Profil({super.key});
+
+  Future<Directory> folderRekaman() async {
+    final root = await getApplicationDocumentsDirectory();
+    final folder = Directory('${root.path}/rekaman');
+    if (!await folder.exists()) await folder.create(recursive: true);
+    return folder;
+  }
+
+  Future<void> hapusKejadian(QueryDocumentSnapshot<Map<String, dynamic>> d) async {
+    await d.reference.delete();
+  }
 
   Future<void> tambah(BuildContext context) async {
     // Foto dikecilkan lalu disimpan di Firestore, tidak perlu Firebase Storage
@@ -53,22 +63,6 @@ class Profil extends StatelessWidget {
               onChanged: (v) => simpan({'alarmAktif': v}),
             ),
             ListTile(
-              leading: const Icon(Icons.volume_up, color: biru),
-              title: const Text('Tes suara alarm'),
-              onTap: () => bunyikan(_tes, 'siren.mpeg').catchError((e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('Suara gagal: $e')));
-                }
-              }),
-            ),
-            SwitchListTile(
-              title: const Text('Mode tamu'),
-              subtitle: const Text('Matikan alarm saat ada tamu'),
-              value: data?['modeTamu'] ?? false,
-              onChanged: (v) => simpan({'modeTamu': v}),
-            ),
-            ListTile(
               title: const Text('Batas waktu di depan pintu'),
               trailing: DropdownButton<int>(
                 value: detik,
@@ -109,10 +103,30 @@ class Profil extends StatelessWidget {
         icon: const Icon(Icons.delete_sweep),
         label: const Text('Reset semua riwayat'),
         onPressed: () async {
-          if (!await konfirmasi(context, 'Hapus SEMUA riwayat dan videonya?')) return;
+          final konfirmasi = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Konfirmasi'),
+              content: const Text('Hapus SEMUA riwayat dan rekaman CCTV?'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Batal'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Hapus'),
+                ),
+              ],
+            ),
+          );
+          if (konfirmasi != true) return;
           final semua = await riwayat.get();
           for (final d in semua.docs) {
             await hapusKejadian(d);
+          }
+          for (final f in (await folderRekaman()).listSync()) {
+            f.deleteSync();
           }
         },
       ),

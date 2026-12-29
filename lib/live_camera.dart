@@ -1,8 +1,10 @@
 import 'dart:io';
-import 'package:path_provider/path_provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:camera/camera.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:path_provider/path_provider.dart';
 import 'detektor.dart';
 import 'package:flutter/material.dart';
 import 'main.dart';
@@ -13,58 +15,173 @@ class LiveCamera extends StatefulWidget {
   State<LiveCamera> createState() => _LiveCameraState();
 }
 
-class _LiveCameraState extends State<LiveCamera> {
-  final audio = AudioPlayer();
+class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
+  final audio = AudioPlayer()..setReleaseMode(ReleaseMode.loop);
   final mulai = <String, DateTime>{};
   final terakhir = <String, DateTime>{};
   final alarm = <String, DateTime>{};
-  bool modeTamu = false;
-  bool alarmAktif = true;
-  bool merekam = false;
-  final antre = <DocumentReference>[];
-  int batasDetik = 15;
-  String status = 'Memantau pintu';
-
-  CameraController? kamera;
+  final aktif = <DocumentReference>[];
   final models = <Model>[];
   List<Objek> objek = [];
   Bingkai? bingkai;
-  bool sibuk = false;
-  int putar = 90;
+  CameraController? kamera;
+  StreamSubscription? pengaturan;
+  Timer? jam;
+  DateTime orangTerakhir = DateTime.now();
+  bool modeTamu = false;
+  DateTime awal = DateTime.now();
+  String segmen = '';
+  String status = 'Menyiapkan kamera...';
+  bool alarmAktif = true, sibuk = false, atur = false, berbunyi = false;
+  int batasDetik = 15, putar = 90;
+
+  Future<Directory> folderRekaman() async {
+    final dokumen = await getApplicationDocumentsDirectory();
+    final folder = Directory('${dokumen.path}/rekaman');
+    if (!await folder.exists()) await folder.create(recursive: true);
+    return folder;
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    pengaturan = userDoc.snapshots().listen((d) {
+      alarmAktif = d.data()?['alarmAktif'] ?? true;
+      batasDetik = d.data()?['batasDetik'] ?? 15;
+      if (!alarmAktif) diamkan();
+    });
     mulaiKamera();
   }
 
   Future<void> mulaiKamera() async {
     try {
-      final d = (await userDoc.get()).data();
-      modeTamu = d?['modeTamu'] ?? false;
-      batasDetik = d?['batasDetik'] ?? 15;
-      alarmAktif = d?['alarmAktif'] ?? true;
+      // Rekaman lebih dari 3 hari dihapus agar memori HP tidak penuh
+      for (final f in (await folderRekaman()).listSync()) {
+        if (DateTime.now().difference(f.statSync().modified).inDays >= 3) f.deleteSync();
+      }
       models.add(await Model.muat('mencurigakan', kelasKeamanan));
       models.add(await Model.muat('pintu', kelasPintu));
       models.add(await Model.muat('masker', kelasMasker));
       models.add(await Model.muat('wajah', kelasWajah));
-      final daftar = await availableCameras();
-      putar = daftar.first.sensorOrientation;
-      final k = CameraController(daftar.first, ResolutionPreset.medium,
-          enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
+      final d = (await availableCameras()).first;
+      putar = d.sensorOrientation;
+      final k = CameraController(d, ResolutionPreset.medium,
+          enableAudio: false,
+          videoBitrate: 1000000,
+          imageFormatGroup: ImageFormatGroup.yuv420);
       await k.initialize();
       if (!mounted) {
         await k.dispose();
-        return tutup();
+        return;
       }
-      await k.startImageStream(proses);
-      setState(() {
-        kamera = k;
-        if (modeTamu) status = 'Mode tamu aktif, alarm mati';
+      kamera = k;
+      await mulaiSegmen();
+      await WakelockPlus.enable();
+      jam = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (DateTime.now().difference(awal).inSeconds >= 60) gantiSegmen(true);
+        if (mounted) setState(() {});
       });
+      setState(() => status = 'Memantau pintu');
     } catch (e) {
       if (mounted) setState(() => status = 'Gagal memulai: $e');
     }
+  }
+
+  Future<void> mulaiSegmen() async {
+    awal = DateTime.now();
+    segmen = '${(await folderRekaman()).path}/${awal.millisecondsSinceEpoch}.mp4';
+    await kamera!.startVideoRecording(onAvailable: proses);
+  }
+
+  // Simpan potongan rekaman, lalu (jika lanjut) mulai potongan baru
+  Future<void> gantiSegmen(bool lanjut) async {
+    final k = kamera;
+    if (k == null || atur) return;
+    atur = true;
+    try {
+      if (k.value.isRecordingVideo) {
+        final f = await k.stopVideoRecording();
+        await File(f.path).copy(segmen);
+        await File(f.path).delete();
+      }
+      if (k.value.isStreamingImages) await k.stopImageStream();
+      if (lanjut) await mulaiSegmen();
+    } catch (e) {
+      if (mounted) setState(() => status = 'Rekaman gagal: $e');
+    } finally {
+      atur = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) {
+      jam?.cancel();
+      jam = null;
+      diamkan();
+      gantiSegmen(false);
+    } else if (s == AppLifecycleState.resumed && jam == null && kamera != null) {
+      gantiSegmen(true);
+      jam = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (DateTime.now().difference(awal).inSeconds >= 60) gantiSegmen(true);
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  // Picu jika kondisi bertahan selama [detik], jeda deteksi <5 detik diabaikan
+  void cek(String jenis, double akurasi, int detik) {
+    // Saat tamu, hanya senjata dan dobrak yang tetap membunyikan alarm
+    if (modeTamu && jenis != jenisKejadian[3] && jenis != jenisKejadian[4]) return;
+    final now = DateTime.now();
+    final last = terakhir[jenis];
+    if (last == null || now.difference(last).inMilliseconds > 5000) mulai[jenis] = now;
+    terakhir[jenis] = now;
+    if (now.difference(mulai[jenis]!).inSeconds < detik) return;
+    final a = alarm[jenis];
+    if (a != null && now.difference(a).inSeconds < 60) return;
+    alarm[jenis] = now;
+    final suara = jenis.toLowerCase().contains('masker')
+        ? 'masker.wav'
+        : (jenis == jenisKejadian[3] || jenis == jenisKejadian[4])
+            ? 'siren.mpeg'
+            : 'asing.mpeg';
+    if (alarmAktif) {
+      berbunyi = true;
+      audio.play(AssetSource(suara)).catchError((e) {
+        if (mounted) setState(() => status = 'Suara gagal: $e');
+      });
+    }
+    final ref = riwayat.doc();
+    ref.set({
+      'jenis': jenis,
+      'akurasi': akurasi,
+      'waktu': Timestamp.now(),
+      'video': segmen,
+      'detik': now.difference(awal).inSeconds,
+    });
+    aktif.add(ref);
+    status = 'Peringatan: $jenis';
+  }
+
+  void diamkan() {
+    audio.stop();
+    berbunyi = false;
+  }
+
+  // Hentikan alarm dan tandai orang ini sebagai tamu
+  void tombolTamu() {
+    setState(() {
+      modeTamu = true;
+      orangTerakhir = DateTime.now();
+      diamkan();
+      for (final r in aktif) {
+        r.update({'tamu': true}).catchError((_) {});
+      }
+      aktif.clear();
+      status = 'Ditandai sebagai tamu';
+    });
   }
 
   Future<void> proses(CameraImage img) async {
@@ -74,12 +191,10 @@ class _LiveCameraState extends State<LiveCamera> {
       final (input, b) = siapkan(img, putar);
       final hasil = [
         ...await models[0].deteksi(input),
-        ...await models[1].deteksi(input)
+        ...await models[1].deteksi(input),
+        ...await models[2].deteksi(input),
       ];
-      hasil.addAll(await models[2].deteksi(input));
-      // Model wajah hanya dijalankan jika ada orang
-      if (hasil.any(
-          (o) => o.label.startsWith('human') || o.label == 'face hiding')) {
+      if (hasil.any((o) => o.label.startsWith('human'))) {
         hasil.addAll(await models[3].deteksi(input));
       }
       if (mounted) {
@@ -93,12 +208,17 @@ class _LiveCameraState extends State<LiveCamera> {
       if (mounted) setState(() => status = 'Error deteksi: $e');
     } finally {
       sibuk = false;
-      if (!mounted) tutup();
     }
   }
 
   void nilai(List<Objek> r) {
-    if (modeTamu) return;
+    // Tanda tamu berakhir sendiri setelah orangnya pergi (10 detik tidak terlihat)
+    if (r.any((e) => e.label.startsWith('human') || e.label == 'face hiding')) {
+      orangTerakhir = DateTime.now();
+    } else if (modeTamu && DateTime.now().difference(orangTerakhir).inSeconds >= 10) {
+      modeTamu = false;
+      status = 'Memantau pintu';
+    }
     Iterable<Objek> cari(String k) => r.where((e) => e.label == k);
     final orang = r.where((e) => e.label.startsWith('human'));
     for (final m in cari('face hiding')) {
@@ -111,8 +231,7 @@ class _LiveCameraState extends State<LiveCamera> {
       cek(jenisKejadian[1], o.skor, batasDetik);
     }
     for (final g in cari('Handle-Door')) {
-      if (orang.any((o) => o.kotak.overlaps(g.kotak)))
-        cek(jenisKejadian[2], g.skor, 2);
+      if (orang.any((o) => o.kotak.overlaps(g.kotak))) cek(jenisKejadian[2], g.skor, 2);
     }
     for (final o in cari('human_lockunlocking')) {
       cek(jenisKejadian[2], o.skor, 2);
@@ -125,99 +244,107 @@ class _LiveCameraState extends State<LiveCamera> {
     }
   }
 
-  void tutup() {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    jam?.cancel();
+    pengaturan?.cancel();
+    WakelockPlus.disable();
+    gantiSegmen(false).then((_) => kamera?.dispose());
+    audio.dispose();
     for (final m in models) {
       m.tutup();
     }
-    models.clear();
-  }
-
-  @override
-  void dispose() {
-    kamera?.dispose();
-    audio.dispose();
-    if (!sibuk) tutup();
     super.dispose();
   }
 
-  // Picu jika kondisi bertahan selama [detik], jeda deteksi <5 detik diabaikan
-  void cek(String jenis, double akurasi, int detik) {
-    final now = DateTime.now();
-    final last = terakhir[jenis];
-    if (last == null || now.difference(last).inMilliseconds > 5000)
-      mulai[jenis] = now;
-    terakhir[jenis] = now;
-    if (now.difference(mulai[jenis]!).inSeconds < detik) return;
-    final a = alarm[jenis];
-    if (a != null && now.difference(a).inSeconds < 60) return;
-    alarm[jenis] = now;
-    final suara = jenis.toLowerCase().contains('masker')
-        ? 'masker.wav'
-        : (jenis == jenisKejadian[3] || jenis == jenisKejadian[4])
-            ? 'siren.mpeg'
-            : 'asing.mpeg';
-    if (alarmAktif) {
-      bunyikan(audio, suara).catchError((e) {
-        if (mounted) setState(() => status = 'Suara gagal: $e');
-      });
-    }
-    final ref = riwayat.doc();
-    ref.set({'jenis': jenis, 'akurasi': akurasi, 'waktu': Timestamp.now()});
-    antre.add(ref);
-    if (!merekam) Future.microtask(rekam);
-    if (mounted) setState(() => status = 'Peringatan: $jenis');
-  }
-
-  // Rekam 8 detik setelah alarm, disimpan di HP; Firestore hanya menyimpan lokasinya
-  Future<void> rekam() async {
-    final k = kamera;
-    if (k == null || merekam || !mounted) return;
-    merekam = true;
-    try {
-      await k.stopImageStream();
-      await k.startVideoRecording(onAvailable: proses);
-      await Future.delayed(const Duration(seconds: 8));
-      if (!mounted) return;
-      final hasil = await k.stopVideoRecording();
-      final folder = await getApplicationDocumentsDirectory();
-      // Satu file per kejadian, supaya menghapus satu tidak merusak yang lain
-      for (final ref in antre) {
-        final file =
-            await File(hasil.path).copy('${folder.path}/${ref.id}.mp4');
-        ref.update({'video': file.path}).catchError((_) {});
-      }
-    } catch (e) {
-      if (mounted) setState(() => status = 'Rekaman gagal: $e');
-    } finally {
-      antre.clear();
-      merekam = false;
-      if (mounted && !k.value.isStreamingImages)
-        await k.startImageStream(proses);
-    }
-  }
+  Widget label(String t, {Color warna = Colors.black54}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: warna, borderRadius: BorderRadius.circular(20)),
+        child: Text(t,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final k = kamera;
-    return Scaffold(
-      body: k == null || !k.value.isInitialized
-          ? Center(child: Text(status))
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                CameraPreview(k),
-                CustomPaint(
-                  painter: KotakPainter(objek: objek, bingkai: bingkai),
-                ),
-              ],
+    final n = DateTime.now();
+    String p(int x) => x.toString().padLeft(2, '0');
+    final bahaya = status.startsWith('Peringatan');
+    return Container(
+      color: const Color(0xFF06101F),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
+      child: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          Row(children: [
+            const Icon(Icons.shield, color: toska),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text('CAM 01 • Pintu Depan',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
             ),
+            if (kamera?.value.isRecordingVideo ?? false)
+              label('● REC', warna: Colors.red),
+          ]),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: bahaya ? Colors.red : toska, width: 2)),
+              child: Stack(alignment: Alignment.center, children: [
+                if (kamera == null)
+                  const CircularProgressIndicator(color: toska)
+                else
+                  CameraPreview(kamera!,
+                      child: CustomPaint(painter: Kotak(objek, bingkai))),
+                Positioned(
+                    left: 10,
+                    top: 10,
+                    child: label(
+                        '${p(n.day)}/${p(n.month)}/${n.year}  ${p(n.hour)}:${p(n.minute)}:${p(n.second)}')),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 10),
+          label(status, warna: bahaya ? Colors.red : Colors.white12),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: modeTamu ? Colors.orange : toska,
+                    minimumSize: const Size.fromHeight(48)),
+                onPressed: tombolTamu,
+                icon: const Icon(Icons.emoji_people),
+                label: const Text('Mode Tamu'),
+              ),
+            ),
+            if (berbunyi) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Colors.red, minimumSize: const Size.fromHeight(48)),
+                  onPressed: () => setState(diamkan),
+                  icon: const Icon(Icons.volume_off),
+                  label: const Text('Matikan'),
+                ),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 16),
+        ]),
+      ),
     );
   }
 }
 
-class KotakPainter extends CustomPainter {
-  KotakPainter({required this.objek, required this.bingkai});
-
+class Kotak extends CustomPainter {
+  Kotak(this.objek, this.bingkai);
   final List<Objek> objek;
   final Bingkai? bingkai;
 
@@ -225,12 +352,10 @@ class KotakPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final b = bingkai;
     if (b == null) return;
-
     final garis = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..color = toska;
-
     for (final o in objek) {
       final r = Rect.fromLTRB(
         (o.kotak.left - b.isi.left) / b.isi.width * size.width,
@@ -241,12 +366,8 @@ class KotakPainter extends CustomPainter {
       canvas.drawRect(r, garis);
       TextPainter(
         text: TextSpan(
-          text: '${o.label} ${(o.skor * 100).round()}%',
-          style: const TextStyle(
-            color: Colors.white,
-            backgroundColor: Colors.black54,
-          ),
-        ),
+            text: '${o.label} ${(o.skor * 100).round()}%',
+            style: const TextStyle(color: Colors.white, backgroundColor: Colors.black54)),
         textDirection: TextDirection.ltr,
       )
         ..layout()
@@ -255,7 +376,5 @@ class KotakPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(KotakPainter lama) {
-    return lama.objek != objek || lama.bingkai != bingkai;
-  }
+  bool shouldRepaint(Kotak lama) => lama.objek != objek;
 }

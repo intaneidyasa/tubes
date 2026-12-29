@@ -10,7 +10,7 @@ class Panduan extends StatelessWidget {
       ('Pasang kamera', 'Letakkan HP stabil menghadap pintu, gagang terlihat jelas.'),
       ('Mulai pantau', 'Tekan tombol kamera di tengah. Pemantauan hanya jalan di halaman itu.'),
       ('Alarm', 'Berbunyi jika ada masker, senjata, orang lama di pintu, atau gagang dipegang.'),
-      ('Ada tamu', 'Aktifkan Mode tamu di Profil, matikan setelah tamu pulang.'),
+      ('Ada tamu', 'Tekan Mode Tamu di Live Camera untuk menghentikan alarm dan menandai orang itu sebagai tamu.'),
       ('Cek riwayat', 'Semua kejadian tersimpan. Geser kartu untuk menghapus.'),
     ];
     return ListView(padding: const EdgeInsets.all(20), children: [
