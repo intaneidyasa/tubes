@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'detektor.dart';
 import 'package:flutter/material.dart';
 import 'main.dart';
+import 'wajah.dart';
 
 class LiveCamera extends StatefulWidget {
   const LiveCamera({super.key});
@@ -16,8 +17,14 @@ class _LiveCameraState extends State<LiveCamera> {
   final mulai = <String, DateTime>{};
   final terakhir = <String, DateTime>{};
   final alarm = <String, DateTime>{};
-  bool modeTamu = false;
-  int batasDetik = 15;
+  static const lamaTamu = Duration(hours: 3);
+  List<Map<String, dynamic>> daftarTamu = [];
+  final contohAsing = <List<double>>[]; // wajah asing yang sedang terlihat
+  DateTime? asingTerlihat, tamuTerlihat;
+  int batasDetik = 30;
+  PengenalWajah? pengenal;
+  List<Map<String, dynamic>> daftarPenghuni = [];
+  DateTime? penghuniTerlihat, sirineTerakhir;
   String status = 'Memantau pintu';
 
   CameraController? kamera;
@@ -36,12 +43,15 @@ class _LiveCameraState extends State<LiveCamera> {
   Future<void> mulaiKamera() async {
     try {
       final d = (await userDoc.get()).data();
-      modeTamu = d?['modeTamu'] ?? false;
-      batasDetik = d?['batasDetik'] ?? 15;
+      batasDetik = d?['batasDetik'] ?? 30;
       models.add(await Model.muat('mencurigakan', kelasKeamanan));
       models.add(await Model.muat('pintu', kelasPintu));
       models.add(await Model.muat('masker', kelasMasker));
       models.add(await Model.muat('wajah', kelasWajah));
+      pengenal = await PengenalWajah.muat();
+      daftarPenghuni =
+          (await penghuni.get()).docs.map((d) => d.data()).toList();
+      daftarTamu = (await tamu.get()).docs.map((d) => d.data()).toList();
       final daftar = await availableCameras();
       putar = daftar.first.sensorOrientation;
       final k = CameraController(daftar.first, ResolutionPreset.medium,
@@ -52,10 +62,7 @@ class _LiveCameraState extends State<LiveCamera> {
         return tutup();
       }
       await k.startImageStream(proses);
-      setState(() {
-        kamera = k;
-        if (modeTamu) status = 'Mode tamu aktif, alarm mati';
-      });
+      setState(() => kamera = k);
     } catch (e) {
       if (mounted) setState(() => status = 'Gagal memulai: $e');
     }
@@ -72,9 +79,26 @@ class _LiveCameraState extends State<LiveCamera> {
       ];
       hasil.addAll(await models[2].deteksi(input));
       // Model wajah hanya dijalankan jika ada orang
-      if (hasil.any(
-          (o) => o.label.startsWith('human') || o.label == 'face hiding')) {
-        hasil.addAll(await models[3].deteksi(input));
+      if (hasil.any((o) =>
+          o.label.startsWith('human') ||
+          o.label.startsWith('person') ||
+          o.label == 'face hiding')) {
+        final muka = await models[3].deteksi(input);
+        daftarTamu.removeWhere(
+            (t) => (t['sampai'] as Timestamp).toDate().isBefore(DateTime.now()));
+        final asing = <List<double>>[];
+        for (final m in muka) {
+          final v = pengenal!.kode(input, m.kotak);
+          m.teks = kenali(v, daftarPenghuni);
+          if (m.teks != null) continue;
+          if (kenali(v, daftarTamu) != null) {
+            m.teks = 'Tamu';
+          } else {
+            asing.add(v);
+          }
+        }
+        ingatAsing(asing);
+        hasil.addAll(muka);
       }
       if (mounted) {
         nilai(hasil);
@@ -91,32 +115,151 @@ class _LiveCameraState extends State<LiveCamera> {
     }
   }
 
+  // Simpan sampai 5 contoh dari SATU orang asing, untuk ditandai sebagai tamu
+  void ingatAsing(List<List<double>> asing) {
+    final now = DateTime.now();
+    if (asing.length > 1 ||
+        (asingTerlihat != null &&
+            now.difference(asingTerlihat!).inSeconds > 5)) {
+      contohAsing.clear();
+    }
+    if (asing.length != 1) return;
+    if (contohAsing.isNotEmpty &&
+        kenali(asing.first, [
+              {'nama': 'x', 'vektor': {'0': contohAsing.last}}
+            ]) ==
+            null) {
+      contohAsing.clear(); // orangnya sudah berganti
+    }
+    contohAsing.add(asing.first);
+    if (contohAsing.length > 5) contohAsing.removeAt(0);
+    asingTerlihat = now;
+  }
+
+  bool get bisaTandai =>
+      contohAsing.isNotEmpty &&
+      DateTime.now().difference(asingTerlihat!).inSeconds <= 5;
+
+  Future<void> tandaiTamu() async {
+    final data = {
+      'nama': 'Tamu',
+      'vektor': {
+        for (var i = 0; i < contohAsing.length; i++) '$i': contohAsing[i]
+      },
+      'sampai': Timestamp.fromDate(DateTime.now().add(lamaTamu)),
+    };
+    setState(() {
+      daftarTamu.add(data);
+      contohAsing.clear();
+      sirineTerakhir = null;
+      status = 'Ditandai sebagai tamu (3 jam)';
+    });
+    await audio.stop();
+    await tamu.add(data);
+  }
+
+  Future<void> hapusTamu() async {
+    setState(() {
+      daftarTamu.clear();
+      tamuTerlihat = null;
+    });
+    for (final d in (await tamu.get()).docs) {
+      await d.reference.delete();
+    }
+  }
+
+  // Urutan: masker full face > penghuni > tamu > mencurigakan >
+  // masker medis > belum dikenal
   void nilai(List<Objek> r) {
-    if (modeTamu) return;
     Iterable<Objek> cari(String k) => r.where((e) => e.label == k);
-    final orang = r.where((e) => e.label.startsWith('human'));
+    final orang = r.where((e) => e.label.startsWith('human')).toList();
+    final muka = cari('face').toList();
+    final sekarang = DateTime.now();
+    final dikenal =
+        muka.where((m) => m.teks != null && m.teks != 'Tamu').toList();
+    final adaAsing = muka.any((m) => m.teks == null);
+    if (muka.any((m) => m.teks == 'Tamu')) tamuTerlihat = sekarang;
+    // Tanda tamu tidak melindungi orang asing yang ikut terlihat
+    final adaTamu = !adaAsing &&
+        tamuTerlihat != null &&
+        sekarang.difference(tamuTerlihat!).inSeconds < 15;
+    if (dikenal.isNotEmpty) penghuniTerlihat = sekarang;
+    // Penghuni tetap dianggap ada 15 detik walau wajahnya tertutup sesaat
+    final adaPenghuni = penghuniTerlihat != null &&
+        sekarang.difference(penghuniTerlihat!).inSeconds < 15;
+    final namaPenghuni = dikenal.isEmpty ? null : dikenal.first.teks;
+
+    // Warna kotak
+    for (final m in muka) {
+      m.warna = m.teks == null
+          ? Colors.blue
+          : m.teks == 'Tamu'
+              ? Colors.yellow
+              : Colors.green;
+      m.teks ??= 'Belum dikenal';
+    }
+    for (final k in [
+      'face hiding',
+      'gun',
+      'weapon',
+      'human_brakingdoor'
+    ]) {
+      for (final o in cari(k)) {
+        o.warna = Colors.red;
+      }
+    }
+    for (final o in cari('person-with-mask')) {
+      o.warna = Colors.orange;
+    }
+
+    // Selalu sirine, siapa pun orangnya
     for (final m in cari('face hiding')) {
-      cek(jenisKejadian[0], m.skor, 2);
-    }
-    for (final m in cari('person-with-mask')) {
-      cek(jenisKejadian[5], m.skor, 2);
-    }
-    for (final o in [...orang, ...cari('face hiding')]) {
-      cek(jenisKejadian[1], o.skor, batasDetik);
-    }
-    for (final g in cari('Handle-Door')) {
-      if (orang.any((o) => o.kotak.overlaps(g.kotak)))
-        cek(jenisKejadian[2], g.skor, 2);
-    }
-    for (final o in cari('human_lockunlocking')) {
-      cek(jenisKejadian[2], o.skor, 2);
+      sirine(jenisKejadian[0], m.skor, 2);
     }
     for (final s in [...cari('gun'), ...cari('weapon')]) {
-      if (s.skor >= 0.6) cek(jenisKejadian[3], s.skor, 0);
+      if (s.skor >= 0.6) sirine(jenisKejadian[3], s.skor, 0);
     }
     for (final o in cari('human_brakingdoor')) {
-      cek(jenisKejadian[4], o.skor, 1);
+      sirine(jenisKejadian[4], o.skor, 1);
     }
+
+    if (adaPenghuni) {
+      info(namaPenghuni == null ? 'Penghuni' : 'Penghuni: $namaPenghuni');
+      return;
+    }
+    if (adaTamu) {
+      info('Tamu');
+      return;
+    }
+
+    for (final o in [...orang, ...cari('face hiding')]) {
+      sirine(jenisKejadian[1], o.skor, batasDetik);
+    }
+    for (final g in cari('Handle-Door')) {
+      if (orang.any((o) => o.kotak.overlaps(g.kotak))) {
+        sirine(jenisKejadian[2], g.skor, 2);
+      }
+    }
+    for (final o in cari('human_lockunlocking')) {
+      sirine(jenisKejadian[2], o.skor, 2);
+    }
+
+    if (cari('person-with-mask').isNotEmpty) {
+      bunyi('medis', 'masker.mp3', 'Masker medis');
+    } else if (muka.isNotEmpty) {
+      bunyi('asing', 'asing.mp3', 'Belum dikenal');
+    } else {
+      info('Memantau pintu');
+    }
+  }
+
+  bool get sirineBaru =>
+      sirineTerakhir != null &&
+      DateTime.now().difference(sirineTerakhir!).inSeconds < 8;
+
+  // Tulisan status biasa, tidak menimpa peringatan yang baru muncul
+  void info(String teks) {
+    if (!sirineBaru) status = teks;
   }
 
   void tutup() {
@@ -124,6 +267,8 @@ class _LiveCameraState extends State<LiveCamera> {
       m.tutup();
     }
     models.clear();
+    pengenal?.tutup();
+    pengenal = null;
   }
 
   @override
@@ -134,20 +279,39 @@ class _LiveCameraState extends State<LiveCamera> {
     super.dispose();
   }
 
-  // Picu jika kondisi bertahan selama [detik], jeda deteksi <5 detik diabaikan
-  void cek(String jenis, double akurasi, int detik) {
+  // Benar jika kondisi bertahan [detik], jeda deteksi <5 detik diabaikan
+  bool bertahan(String jenis, int detik) {
     final now = DateTime.now();
     final last = terakhir[jenis];
-    if (last == null || now.difference(last).inMilliseconds > 5000)
+    if (last == null || now.difference(last).inMilliseconds > 5000) {
       mulai[jenis] = now;
+    }
     terakhir[jenis] = now;
-    if (now.difference(mulai[jenis]!).inSeconds < detik) return;
+    return now.difference(mulai[jenis]!).inSeconds >= detik;
+  }
+
+  bool jeda(String jenis, int detik) {
+    final now = DateTime.now();
     final a = alarm[jenis];
-    if (a != null && now.difference(a).inSeconds < 60) return;
+    if (a != null && now.difference(a).inSeconds < detik) return false;
     alarm[jenis] = now;
+    return true;
+  }
+
+  // Sirine: berbunyi dan masuk Riwayat
+  void sirine(String jenis, double akurasi, int detik) {
+    if (!bertahan(jenis, detik) || !jeda(jenis, 60)) return;
+    sirineTerakhir = DateTime.now();
     audio.play(AssetSource('alarm.wav'));
     riwayat.add({'jenis': jenis, 'akurasi': akurasi, 'waktu': Timestamp.now()});
-    if (mounted) setState(() => status = 'Peringatan: $jenis');
+    status = 'Peringatan: $jenis';
+  }
+
+  // Bunyi biasa: tidak masuk Riwayat
+  void bunyi(String kunci, String file, String teks) {
+    info(teks);
+    if (!bertahan(kunci, 2) || sirineBaru || !jeda(kunci, 15)) return;
+    audio.play(AssetSource(file));
   }
 
   @override
@@ -174,6 +338,14 @@ class _LiveCameraState extends State<LiveCamera> {
               color: status.startsWith('Peringatan') ? Colors.red : toska),
           title: Text(status),
         )),
+        FilledButton.icon(
+          onPressed: bisaTandai ? tandaiTamu : null,
+          icon: const Icon(Icons.how_to_reg),
+          label: const Text('Tandai sebagai tamu'),
+        ),
+        if (daftarTamu.isNotEmpty)
+          TextButton(
+              onPressed: hapusTamu, child: const Text('Hapus tanda tamu')),
       ]),
     );
   }
@@ -199,10 +371,11 @@ class Kotak extends CustomPainter {
         (o.kotak.right - b.isi.left) / b.isi.width * size.width,
         (o.kotak.bottom - b.isi.top) / b.isi.height * size.height,
       );
+      garis.color = o.warna ?? toska;
       canvas.drawRect(r, garis);
       TextPainter(
         text: TextSpan(
-            text: '${o.label} ${(o.skor * 100).round()}%',
+            text: '${o.teks ?? o.label} ${(o.skor * 100).round()}%',
             style: const TextStyle(
                 color: Colors.white, backgroundColor: Colors.black54)),
         textDirection: TextDirection.ltr,

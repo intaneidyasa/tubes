@@ -25,6 +25,7 @@ DocumentReference<Map<String, dynamic>> get userDoc => FirebaseFirestore.instanc
     .doc(FirebaseAuth.instance.currentUser!.uid);
 CollectionReference<Map<String, dynamic>> get riwayat => userDoc.collection('riwayat');
 CollectionReference<Map<String, dynamic>> get penghuni => userDoc.collection('penghuni');
+CollectionReference<Map<String, dynamic>> get tamu => userDoc.collection('tamu');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -1,31 +1,15 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
+import 'daftar_wajah.dart';
 import 'main.dart';
 
 class Profil extends StatelessWidget {
   const Profil({super.key});
 
-  Future<void> tambah(BuildContext context) async {
-    // Foto dikecilkan lalu disimpan di Firestore, tidak perlu Firebase Storage
-    final foto = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, maxWidth: 400, maxHeight: 400, imageQuality: 60);
-    if (foto == null || !context.mounted) return;
-    var nama = '';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Nama penghuni'),
-        content: TextField(autofocus: true, onChanged: (v) => nama = v),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Simpan')),
-        ],
-      ),
-    );
-    if (ok != true || nama.trim().isEmpty) return;
-    await penghuni.add({'nama': nama.trim(), 'foto': base64Encode(await foto.readAsBytes())});
-  }
+  // Penghuni didaftarkan lewat kamera live, bukan galeri
+  void tambah(BuildContext context) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => const DaftarWajah()));
 
   @override
   Widget build(BuildContext context) {
@@ -39,15 +23,9 @@ class Profil extends StatelessWidget {
         stream: userDoc.snapshots(),
         builder: (context, snap) {
           final data = snap.data?.data();
-          final int detik = data?['batasDetik'] ?? 15;
+          final int detik = data?['batasDetik'] ?? 30;
           void simpan(Map<String, dynamic> m) => userDoc.set(m, SetOptions(merge: true));
           return kartu(Column(children: [
-            SwitchListTile(
-              title: const Text('Mode tamu'),
-              subtitle: const Text('Matikan alarm saat ada tamu'),
-              value: data?['modeTamu'] ?? false,
-              onChanged: (v) => simpan({'modeTamu': v}),
-            ),
             ListTile(
               title: const Text('Batas waktu di depan pintu'),
               trailing: DropdownButton<int>(
