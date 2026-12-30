@@ -431,6 +431,30 @@ class Kotak extends CustomPainter {
   final List<Objek> objek;
   final Bingkai? bingkai;
 
+  // Hanya untuk tampilan: satu kotak per benda, yang paling penting didahulukan
+  List<Objek> ringkas() {
+    const sembunyi = {'car', 'Door', 'face', 'human in hurry', 'person-without-mask'};
+    const penting = ['gun', 'weapon', 'human_brakingdoor', 'face hiding',
+      'person-with-mask', 'human_lockunlocking'];
+    int urut(Objek o) => penting.contains(o.label) ? penting.indexOf(o.label) : penting.length;
+    final semua = objek.where((o) => !sembunyi.contains(o.label)).toList()
+      ..sort((a, b) =>
+          urut(a) != urut(b) ? urut(a) - urut(b) : b.skor.compareTo(a.skor));
+    final hasil = <Objek>[];
+    for (final a in semua) {
+      final dobel = hasil.any((b) {
+        if (!a.kotak.overlaps(b.kotak)) return false;
+        final x = a.kotak.intersect(b.kotak);
+        final irisan = x.width * x.height;
+        final gabung = a.kotak.width * a.kotak.height +
+            b.kotak.width * b.kotak.height - irisan;
+        return irisan / gabung > 0.5;
+      });
+      if (!dobel) hasil.add(a);
+    }
+    return hasil;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final b = bingkai;
@@ -439,7 +463,7 @@ class Kotak extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..color = toska;
-    for (final o in objek) {
+    for (final o in ringkas()) {
       final r = Rect.fromLTRB(
         (o.kotak.left - b.isi.left) / b.isi.width * size.width,
         (o.kotak.top - b.isi.top) / b.isi.height * size.height,
