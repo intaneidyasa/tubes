@@ -42,6 +42,41 @@ class Profil extends StatelessWidget {
           radius: 44,
           backgroundColor: Color(0xFFE3EEFB),
           child: Icon(Icons.home_rounded, size: 44, color: biru)),
+      // Nama akun yang dipakai pada sapaan di Beranda
+      StreamBuilder(
+        stream: FirebaseAuth.instance.userChanges(),
+        builder: (context, snap) {
+          final akun = FirebaseAuth.instance.currentUser;
+          final nama = akun?.displayName ?? '';
+          return kartu(ListTile(
+            leading: const Icon(Icons.badge, color: biru),
+            title: Text(nama.isEmpty ? 'Nama belum diisi' : nama),
+            subtitle: Text(akun?.email ?? ''),
+            trailing: const Icon(Icons.edit, color: biru),
+            onTap: () {
+              var baru = nama;
+              showDialog(
+                context: context,
+                builder: (c) => AlertDialog(
+                  title: const Text('Ubah nama akun'),
+                  content: TextFormField(initialValue: nama, onChanged: (v) => baru = v),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+                    FilledButton(
+                        onPressed: () {
+                          if (baru.trim().isEmpty) return;
+                          akun?.updateDisplayName(baru.trim());
+                          Navigator.pop(c);
+                        },
+                        child: const Text('Simpan')),
+                  ],
+                ),
+              );
+            },
+          ));
+        },
+      ),
       judul('Pengaturan'),
       StreamBuilder(
         stream: userDoc.snapshots(),

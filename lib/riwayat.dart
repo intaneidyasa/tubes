@@ -118,7 +118,7 @@ class _RekamanState extends State<Rekaman> {
               shape: const Border(),
               leading: const Icon(Icons.calendar_month, color: biru),
               title: Text(h.key),
-              subtitle: Text('${h.value.length} potongan rekaman'),
+              subtitle: Text('${h.value.length} rekaman'),
               children: [
                 for (final (f, t) in h.value)
                   ListTile(
@@ -133,16 +133,10 @@ class _RekamanState extends State<Rekaman> {
                             context, 'Hapus rekaman ini beserta peringatannya?')) {
                           return;
                         }
-                        // Hanya peringatan dalam 1 menit milik rekaman ini
+                        // Hanya peringatan milik rekaman ini
                         final nama = f.uri.pathSegments.last;
-                        final awal = DateTime.fromMillisecondsSinceEpoch(
-                            int.parse(nama.split('.').first));
-                        final akhir = awal.add(const Duration(seconds: 61));
                         for (final d in (await riwayat.get()).docs) {
-                          final DateTime w = d['waktu'].toDate();
-                          if ('${d.data()['video']}'.endsWith('/$nama') &&
-                              !w.isBefore(awal) &&
-                              w.isBefore(akhir)) {
+                          if ('${d.data()['video']}'.endsWith('/$nama')) {
                             await hapusKejadian(d).timeout(
                                 const Duration(seconds: 2), onTimeout: () {});
                           }
@@ -183,7 +177,7 @@ class _PutarVideoState extends State<PutarVideo> {
       video.play();
       setState(() {});
     }).catchError((e) {
-      if (mounted) setState(() => error = 'Rekaman belum selesai (tunggu 1 menit) atau sudah dihapus.');
+      if (mounted) setState(() => error = 'Rekaman belum selesai (keluar dulu dari menu Live) atau sudah dihapus.');
     });
   }
 

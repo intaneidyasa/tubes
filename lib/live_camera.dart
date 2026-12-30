@@ -90,7 +90,6 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       if (!mounted) return; // menu sudah ditinggalkan
       await WakelockPlus.enable();
       jam = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (DateTime.now().difference(awal).inSeconds >= 60) gantiSegmen(true);
         if (mounted) setState(() {});
       });
       setState(() => status = 'Memantau pintu');
@@ -135,7 +134,6 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     } else if (s == AppLifecycleState.resumed && jam == null && kamera != null) {
       gantiSegmen(true);
       jam = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (DateTime.now().difference(awal).inSeconds >= 60) gantiSegmen(true);
         if (mounted) setState(() {});
       });
     }

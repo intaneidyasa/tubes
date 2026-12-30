@@ -11,6 +11,15 @@ const kelasPintu = ['Door', 'Handle-Door'];
 const kelasMasker = ['person-with-mask', 'person-without-mask'];
 const kelasWajah = ['face'];
 const minAkurasi = 0.6;
+// Ambang khusus: yang sering salah diperketat, yang jarang muncul dilonggarkan
+const ambang = {
+  'face hiding': 0.6,
+  'Handle-Door': 0.35,
+  'gun': 0.4,
+  'weapon': 0.4,
+  'human_brakingdoor': 0.75,
+  'human_lockunlocking': 0.75,
+};
 
 const ukuran = 640;
 
@@ -52,7 +61,7 @@ class Model {
         if (o[4 + c][i] > o[4 + best][i]) best = c;
       }
       final double s = o[4 + best][i];
-      if (s < minAkurasi) continue;
+      if (s < (ambang[label[best]] ?? minAkurasi)) continue;
       semua.add(Objek(label[best], s, Rect.fromCenter(
           center: Offset(o[0][i] * skala, o[1][i] * skala),
           width: o[2][i] * skala, height: o[3][i] * skala)));
