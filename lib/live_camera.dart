@@ -259,6 +259,13 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
         ...await models[1].deteksi(input),
         ...await models[2].deteksi(input),
       ];
+      // Tanpa orang, deteksi masker dibuang. Kelas yang tidak dipakai juga dibuang.
+      final adaOrang = hasil
+          .any((o) => o.label.startsWith('human') || o.label == 'face hiding');
+      hasil.removeWhere((o) =>
+          (o.label.startsWith('person-') && (!adaOrang || o.skor < 0.7)) ||
+          o.label == 'Door' ||
+          o.label == 'car');
       if (hasil.any((o) => o.label.startsWith('human'))) {
         hasil.addAll(await models[3].deteksi(input));
       }

@@ -10,7 +10,7 @@ const kelasKeamanan = ['car', 'face hiding', 'gun', 'human', 'human in hurry',
 const kelasPintu = ['Door', 'Handle-Door'];
 const kelasMasker = ['person-with-mask', 'person-without-mask'];
 const kelasWajah = ['face'];
-const minAkurasi = 0.5;
+const minAkurasi = 0.6;
 
 const ukuran = 640;
 
