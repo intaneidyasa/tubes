@@ -1,49 +1,62 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 import 'main.dart';
 
-Future<Directory> folderRekaman() async {
-  final root = await getApplicationDocumentsDirectory();
-  final folder = Directory('${root.path}/rekaman');
-  if (!await folder.exists()) {
-    await folder.create(recursive: true);
-  }
-  return folder;
-}
-
-Future<bool> konfirmasi(BuildContext context, String pesan) async {
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Konfirmasi'),
-          content: Text(pesan),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Hapus'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-}
-
-class Riwayat extends StatelessWidget {
+class Riwayat extends StatefulWidget {
   const Riwayat({super.key});
+  @override
+  State<Riwayat> createState() => _RiwayatState();
+}
+
+class _RiwayatState extends State<Riwayat> {
+  DateTime? tanggal;
+
+  Future<void> pilihTanggal() async {
+    final d = await showDatePicker(
+        context: context,
+        initialDate: tanggal ?? DateTime.now(),
+        firstDate: DateTime(2025),
+        lastDate: DateTime.now());
+    if (d != null && mounted) setState(() => tanggal = d);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final t = tanggal;
     return DefaultTabController(
       length: 2,
       child: Column(children: [
-        const TabBar(tabs: [Tab(text: 'Peringatan'), Tab(text: 'Rekaman CCTV')]),
-        Expanded(child: TabBarView(children: [peringatan(), const Rekaman()])),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          child: kartu(ListTile(
+            leading: const Icon(Icons.calendar_month_rounded, color: biru),
+            title: Text(t == null ? 'Semua tanggal' : '${t.day}/${t.month}/${t.year}'),
+            subtitle: const Text('Ketuk untuk pilih tanggal', style: TextStyle(fontSize: 11)),
+            onTap: pilihTanggal,
+            trailing: t == null
+                ? const Icon(Icons.expand_more)
+                : IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => tanggal = null)),
+          )),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+              color: biru.withAlpha(25), borderRadius: BorderRadius.circular(30)),
+          child: TabBar(
+            dividerColor: Colors.transparent,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicator:
+                BoxDecoration(gradient: gradasi, borderRadius: BorderRadius.circular(26)),
+            labelColor: Colors.white,
+            unselectedLabelColor: navy,
+            tabs: const [Tab(text: 'Peringatan'), Tab(text: 'Rekaman CCTV')],
+          ),
+        ),
+        Expanded(child: TabBarView(children: [peringatan(), Rekaman(tanggal)])),
       ]),
     );
   }
@@ -54,7 +67,10 @@ class Riwayat extends StatelessWidget {
       builder: (context, snap) {
         if (snap.hasError) return Center(child: Text('Gagal memuat: ${snap.error}'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snap.data!.docs;
+        final docs = snap.data!.docs
+            .where((d) =>
+                tanggal == null || DateUtils.isSameDay(d['waktu'].toDate(), tanggal))
+            .toList();
         if (docs.isEmpty) {
           return const Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -74,7 +90,8 @@ class Riwayat extends StatelessWidget {
 }
 
 class Rekaman extends StatefulWidget {
-  const Rekaman({super.key});
+  const Rekaman(this.tanggal, {super.key});
+  final DateTime? tanggal;
   @override
   State<Rekaman> createState() => _RekamanState();
 }
@@ -91,6 +108,7 @@ class _RekamanState extends State<Rekaman> {
           final ms = int.tryParse(f.uri.pathSegments.last.split('.').first);
           if (ms == null) continue;
           final t = DateTime.fromMillisecondsSinceEpoch(ms);
+          if (widget.tanggal != null && !DateUtils.isSameDay(t, widget.tanggal)) continue;
           hari.putIfAbsent('${t.day}/${t.month}/${t.year}', () => []).add((f, t));
         }
         if (hari.isEmpty) return const Center(child: Text('Belum ada rekaman.'));
@@ -111,7 +129,17 @@ class _RekamanState extends State<Rekaman> {
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
-                        if (!await konfirmasi(context, 'Hapus rekaman ini?')) return;
+                        if (!await konfirmasi(
+                            context, 'Hapus rekaman ini beserta peringatannya?')) {
+                          return;
+                        }
+                        final nama = f.uri.pathSegments.last;
+                        for (final d in (await riwayat.get()).docs) {
+                          if ('${d.data()['video']}'.endsWith('/$nama')) {
+                            await hapusKejadian(d).timeout(
+                                const Duration(seconds: 2), onTimeout: () {});
+                          }
+                        }
                         await f.delete();
                         if (mounted) setState(() {});
                       },

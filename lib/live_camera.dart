@@ -4,8 +4,8 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:camera/camera.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:path_provider/path_provider.dart';
 import 'detektor.dart';
+import 'wajah.dart';
 import 'package:flutter/material.dart';
 import 'main.dart';
 
@@ -28,19 +28,17 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
   StreamSubscription? pengaturan;
   Timer? jam;
   DateTime orangTerakhir = DateTime.now();
-  bool modeTamu = false;
+  List<Rect> tamu = [];
+  PengenalWajah? pengenal;
+  List<Map<String, dynamic>> daftar = [];
+  StreamSubscription? dataPenghuni;
+  final cocok = <String, int>{};
+  final lihat = <String, DateTime>{};
   DateTime awal = DateTime.now();
   String segmen = '';
   String status = 'Menyiapkan kamera...';
   bool alarmAktif = true, sibuk = false, atur = false, berbunyi = false;
   int batasDetik = 15, putar = 90;
-
-  Future<Directory> folderRekaman() async {
-    final dokumen = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dokumen.path}/rekaman');
-    if (!await folder.exists()) await folder.create(recursive: true);
-    return folder;
-  }
 
   @override
   void initState() {
@@ -51,19 +49,33 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       batasDetik = d.data()?['batasDetik'] ?? 15;
       if (!alarmAktif) diamkan();
     });
+    dataPenghuni = penghuni.snapshots().listen(
+        (s) => daftar = s.docs.map((d) => d.data()).toList());
     mulaiKamera();
   }
 
   Future<void> mulaiKamera() async {
     try {
-      // Rekaman lebih dari 3 hari dihapus agar memori HP tidak penuh
-      for (final f in (await folderRekaman()).listSync()) {
-        if (DateTime.now().difference(f.statSync().modified).inDays >= 3) f.deleteSync();
+      // Hanya rekaman TANPA peringatan yang dihapus setelah 3 hari
+      try {
+        final penting = (await riwayat.get())
+            .docs
+            .map((d) => '${d.data()['video']}'.split('/').last)
+            .toSet();
+        for (final f in (await folderRekaman()).listSync()) {
+          if (!penting.contains(f.path.split('/').last) &&
+              DateTime.now().difference(f.statSync().modified).inDays >= 3) {
+            f.deleteSync();
+          }
+        }
+      } catch (_) {
+        // Riwayat tidak terbaca: jangan hapus apa pun
       }
       models.add(await Model.muat('mencurigakan', kelasKeamanan));
       models.add(await Model.muat('pintu', kelasPintu));
       models.add(await Model.muat('masker', kelasMasker));
       models.add(await Model.muat('wajah', kelasWajah));
+      pengenal = await PengenalWajah.muat();
       final d = (await availableCameras()).first;
       putar = d.sensorOrientation;
       final k = CameraController(d, ResolutionPreset.medium,
@@ -71,10 +83,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
           videoBitrate: 1000000,
           imageFormatGroup: ImageFormatGroup.yuv420);
       await k.initialize();
-      if (!mounted) {
-        await k.dispose();
-        return;
-      }
+      if (!mounted) return k.dispose();
       kamera = k;
       await mulaiSegmen();
       await WakelockPlus.enable();
@@ -132,8 +141,6 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
 
   // Picu jika kondisi bertahan selama [detik], jeda deteksi <5 detik diabaikan
   void cek(String jenis, double akurasi, int detik) {
-    // Saat tamu, hanya senjata dan dobrak yang tetap membunyikan alarm
-    if (modeTamu && jenis != jenisKejadian[3] && jenis != jenisKejadian[4]) return;
     final now = DateTime.now();
     final last = terakhir[jenis];
     if (last == null || now.difference(last).inMilliseconds > 5000) mulai[jenis] = now;
@@ -149,7 +156,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
             : 'asing.mpeg';
     if (alarmAktif) {
       berbunyi = true;
-      audio.play(AssetSource(suara)).catchError((e) {
+      bunyikan(audio, suara).catchError((e) {
         if (mounted) setState(() => status = 'Suara gagal: $e');
       });
     }
@@ -170,18 +177,74 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     berbunyi = false;
   }
 
-  // Hentikan alarm dan tandai orang ini sebagai tamu
+  bool get modeTamu => tamu.isNotEmpty;
+  bool orangKah(Objek o) => o.label.startsWith('human') || o.label == 'face hiding';
+
+  // Hentikan alarm dan ingat posisi orang yang sekarang terlihat sebagai tamu
   void tombolTamu() {
     setState(() {
-      modeTamu = true;
+      tamu = objek.where(orangKah).map((o) => o.kotak).toList();
       orangTerakhir = DateTime.now();
       diamkan();
       for (final r in aktif) {
         r.update({'tamu': true}).catchError((_) {});
       }
       aktif.clear();
-      status = 'Ditandai sebagai tamu';
+      // Hitungan diulang supaya orang lain bisa langsung memicu alarm lagi
+      mulai.clear();
+      terakhir.clear();
+      alarm.clear();
+      status = modeTamu ? 'Ditandai sebagai tamu' : 'Tidak ada orang di kamera';
     });
+  }
+
+  bool dekat(Rect t, Objek o, double batas) =>
+      (t.center - o.kotak.center).distance < t.width * batas;
+
+  // Geser kotak tamu mengikuti orangnya, lalu buang semua deteksi milik tamu
+  List<Objek> tanpaTamu(List<Objek> r) {
+    if (!modeTamu) return r;
+    final orang = r.where(orangKah).toList();
+    var terlihat = false;
+    tamu = tamu.map((t) {
+      final calon = orang.where((o) => dekat(t, o, 0.8)).toList()
+        ..sort((a, b) => (t.center - a.kotak.center)
+            .distance
+            .compareTo((t.center - b.kotak.center).distance));
+      if (calon.isEmpty) return t;
+      terlihat = true;
+      return calon.first.kotak;
+    }).toList();
+    if (terlihat) {
+      orangTerakhir = DateTime.now();
+    } else if (DateTime.now().difference(orangTerakhir).inSeconds >= 10) {
+      tamu = [];
+      status = 'Memantau pintu';
+    }
+    return r.where((o) {
+      // Senjata, dobrak, dan gagang selalu diperiksa
+      if (const ['gun', 'weapon', 'human_brakingdoor', 'Handle-Door'].contains(o.label)) {
+        return true;
+      }
+      if (orangKah(o)) return !tamu.any((t) => dekat(t, o, 0.4));
+      return !tamu.any((t) => t.contains(o.kotak.center));
+    }).toList();
+  }
+
+  // Dua kali cocok dalam 8 detik baru dianggap penghuni
+  void percaya(String nama, Offset wajah, List<Objek> hasil) {
+    final now = DateTime.now();
+    if (now.difference(lihat[nama] ?? DateTime(0)).inSeconds > 8) cocok[nama] = 0;
+    lihat[nama] = now;
+    cocok[nama] = cocok[nama]! + 1;
+    if (cocok[nama]! < 2) return;
+    for (final o in hasil.where(orangKah)) {
+      if (!o.kotak.contains(wajah)) continue;
+      if (!tamu.any((t) => dekat(t, o, 0.4))) tamu = [...tamu, o.kotak];
+      orangTerakhir = now;
+      status = 'Penghuni: $nama';
+      return;
+    }
   }
 
   Future<void> proses(CameraImage img) async {
@@ -198,6 +261,10 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
         hasil.addAll(await models[3].deteksi(input));
       }
       if (mounted) {
+        for (final w in hasil.where((o) => o.label == 'face').toList()) {
+          final nama = kenali(pengenal!.kode(input, w.kotak), daftar);
+          if (nama != null) percaya(nama, w.kotak.center, hasil);
+        }
         nilai(hasil);
         setState(() {
           objek = hasil;
@@ -208,17 +275,12 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       if (mounted) setState(() => status = 'Error deteksi: $e');
     } finally {
       sibuk = false;
+      if (!mounted) tutupModel();
     }
   }
 
-  void nilai(List<Objek> r) {
-    // Tanda tamu berakhir sendiri setelah orangnya pergi (10 detik tidak terlihat)
-    if (r.any((e) => e.label.startsWith('human') || e.label == 'face hiding')) {
-      orangTerakhir = DateTime.now();
-    } else if (modeTamu && DateTime.now().difference(orangTerakhir).inSeconds >= 10) {
-      modeTamu = false;
-      status = 'Memantau pintu';
-    }
+  void nilai(List<Objek> semua) {
+    final r = tanpaTamu(semua);
     Iterable<Objek> cari(String k) => r.where((e) => e.label == k);
     final orang = r.where((e) => e.label.startsWith('human'));
     for (final m in cari('face hiding')) {
@@ -250,12 +312,20 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     jam?.cancel();
     pengaturan?.cancel();
     WakelockPlus.disable();
-    gantiSegmen(false).then((_) => kamera?.dispose());
+    dataPenghuni?.cancel();
+    kameraDilepas = gantiSegmen(false).then((_) async => kamera?.dispose());
     audio.dispose();
+    if (!sibuk) tutupModel();
+    super.dispose();
+  }
+
+  void tutupModel() {
     for (final m in models) {
       m.tutup();
     }
-    super.dispose();
+    models.clear();
+    pengenal?.tutup();
+    pengenal = null;
   }
 
   Widget label(String t, {Color warna = Colors.black54}) => Container(

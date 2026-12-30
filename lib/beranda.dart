@@ -6,20 +6,17 @@ class Beranda extends StatelessWidget {
   const Beranda({super.key, required this.bukaKamera});
   final VoidCallback bukaKamera;
 
-  Widget lingkaran(int n, String label, Color warna) => Column(children: [
-        Container(
-          width: 70,
-          height: 70,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: warna.withAlpha(90), width: 7)),
-          child: Text('$n',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: warna)),
-        ),
-        const SizedBox(height: 6),
-        Text(label, style: TextStyle(fontSize: 12, color: warna)),
-      ]);
+  Widget lingkaran(int n, String label, Color warna) => Container(
+        width: 92,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+            color: warna.withAlpha(25), borderRadius: BorderRadius.circular(18)),
+        child: Column(children: [
+          Text('$n',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: warna)),
+          Text(label, style: TextStyle(fontSize: 11, color: warna)),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {

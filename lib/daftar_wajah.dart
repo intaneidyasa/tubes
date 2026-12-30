@@ -33,6 +33,8 @@ class _DaftarWajahState extends State<DaftarWajah> {
 
   Future<void> siapkanKamera() async {
     try {
+      await Future.delayed(const Duration(milliseconds: 300));
+      await kameraDilepas;
       detektorWajah = await Model.muat('wajah', kelasWajah);
       pengenal = await PengenalWajah.muat();
       final daftar = await availableCameras();
