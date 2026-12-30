@@ -63,19 +63,22 @@ Widget kartu(Widget isi, {Color warna = Colors.white}) => Container(
       child: Material(color: warna, borderRadius: BorderRadius.circular(24), child: isi),
     );
 
-Future<bool> konfirmasi(BuildContext context, String pesan) async =>
+Future<bool> konfirmasi(BuildContext context, String pesan,
+        {IconData ikon = Icons.delete_forever,
+        Color warna = Colors.red,
+        String tombol = 'Hapus'}) async =>
     await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        icon: const Icon(Icons.delete_forever, color: Colors.red, size: 40),
+        icon: Icon(ikon, color: warna, size: 40),
         title: const Text('Yakin?'),
         content: Text(pesan, textAlign: TextAlign.center),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
           FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(backgroundColor: warna),
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Hapus')),
+              child: Text(tombol)),
         ],
       ),
     ) ??

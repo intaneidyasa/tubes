@@ -150,6 +150,10 @@ class Profil extends StatelessWidget {
         'Keluar dari akun ini',
         biru,
         () async {
+          if (!await konfirmasi(context, 'Yakin ingin keluar dari akun ini?',
+              ikon: Icons.logout_rounded, warna: biru, tombol: 'Keluar')) {
+            return;
+          }
           await FirebaseAuth.instance.signOut();
           if (!context.mounted) return;
           Navigator.pushAndRemoveUntil(
