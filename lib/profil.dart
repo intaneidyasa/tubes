@@ -42,6 +42,7 @@ class Profil extends StatelessWidget {
           radius: 44,
           backgroundColor: Color(0xFFE3EEFB),
           child: Icon(Icons.home_rounded, size: 44, color: biru)),
+      const SizedBox(height: 20),
       // Nama akun yang dipakai pada sapaan di Beranda
       StreamBuilder(
         stream: FirebaseAuth.instance.userChanges(),
