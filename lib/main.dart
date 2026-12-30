@@ -14,8 +14,6 @@ import 'profil.dart';
 import 'riwayat.dart';
 import 'splash_screen.dart';
 
-/// Dipakai agar kamera Live dilepas sebelum halaman daftar wajah membukanya
-final lepasKamera = ValueNotifier(0);
 Future<void> kameraDilepas = Future.value();
 
 const navy = Color(0xFF0B2545);
@@ -37,9 +35,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-    if (FirebaseAuth.instance.currentUser == null) {
-      await FirebaseAuth.instance.signInAnonymously();
-    }
   } catch (e) {
     runApp(MaterialApp(
       home: Scaffold(body: Center(child: Text('Gagal terhubung ke Firebase:\n$e'))),
@@ -194,13 +189,6 @@ class Utama extends StatefulWidget {
 
 class _UtamaState extends State<Utama> {
   int i = 0;
-  bool kameraDibuka = false;
-
-  @override
-  void initState() {
-    super.initState();
-    lepasKamera.addListener(() => setState(() => kameraDibuka = false));
-  }
 
   Widget menu(int n, IconData ikon, String label) => InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -234,7 +222,6 @@ class _UtamaState extends State<Utama> {
       ('Catatan kejadian', Icons.history),
       ('Pengaturan dan penghuni', Icons.person),
     ];
-    if (i == 2) kameraDibuka = true;
     final halaman = switch (i) {
       0 => Beranda(bukaKamera: () => setState(() => i = 2)),
       1 => const Panduan(),
@@ -243,7 +230,6 @@ class _UtamaState extends State<Utama> {
       _ => const SizedBox(),
     };
     return Scaffold(
-      // Kamera tetap hidup saat pindah menu, seperti CCTV
       body: IndexedStack(index: i == 2 ? 1 : 0, children: [
         i == 0 || i == 2
             ? halaman
@@ -251,7 +237,8 @@ class _UtamaState extends State<Utama> {
                 header(nama[i], info[i - 1].$1, info[i - 1].$2),
                 Expanded(child: halaman),
               ]),
-        kameraDibuka ? const LiveCamera() : const SizedBox(),
+        // Kamera hanya hidup saat menu Live dibuka
+        i == 2 ? const LiveCamera() : const SizedBox(),
       ]),
       bottomNavigationBar: Container(
         color: navy,

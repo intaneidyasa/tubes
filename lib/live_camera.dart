@@ -56,6 +56,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
 
   Future<void> mulaiKamera() async {
     try {
+      await kameraDilepas; // tunggu kamera sebelumnya benar-benar lepas
       // Hanya rekaman TANPA peringatan yang dihapus setelah 3 hari
       try {
         final penting = (await riwayat.get())
@@ -86,6 +87,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       if (!mounted) return k.dispose();
       kamera = k;
       await mulaiSegmen();
+      if (!mounted) return; // menu sudah ditinggalkan
       await WakelockPlus.enable();
       jam = Timer.periodic(const Duration(seconds: 1), (_) {
         if (DateTime.now().difference(awal).inSeconds >= 60) gantiSegmen(true);
@@ -359,10 +361,14 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
           ]),
           const SizedBox(height: 10),
           Expanded(
-            child: Container(
-              width: double.infinity,
+            child: Center(
+              // Bingkai mengikuti ukuran gambar kamera
+              child: AspectRatio(
+                aspectRatio: kamera == null ? 0.75 : 1 / kamera!.value.aspectRatio,
+                child: Container(
               clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
+              foregroundDecoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: bahaya ? Colors.red : toska, width: 2)),
               child: Stack(alignment: Alignment.center, children: [
@@ -377,7 +383,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
                     child: label(
                         '${p(n.day)}/${p(n.month)}/${n.year}  ${p(n.hour)}:${p(n.minute)}:${p(n.second)}')),
               ]),
-            ),
+            ))),
           ),
           const SizedBox(height: 10),
           label(status, warna: bahaya ? Colors.red : Colors.white12),

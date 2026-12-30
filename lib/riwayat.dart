@@ -133,9 +133,16 @@ class _RekamanState extends State<Rekaman> {
                             context, 'Hapus rekaman ini beserta peringatannya?')) {
                           return;
                         }
+                        // Hanya peringatan dalam 1 menit milik rekaman ini
                         final nama = f.uri.pathSegments.last;
+                        final awal = DateTime.fromMillisecondsSinceEpoch(
+                            int.parse(nama.split('.').first));
+                        final akhir = awal.add(const Duration(seconds: 61));
                         for (final d in (await riwayat.get()).docs) {
-                          if ('${d.data()['video']}'.endsWith('/$nama')) {
+                          final DateTime w = d['waktu'].toDate();
+                          if ('${d.data()['video']}'.endsWith('/$nama') &&
+                              !w.isBefore(awal) &&
+                              w.isBefore(akhir)) {
                             await hapusKejadian(d).timeout(
                                 const Duration(seconds: 2), onTimeout: () {});
                           }

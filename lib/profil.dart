@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'login.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -8,8 +10,28 @@ import 'main.dart';
 class Profil extends StatelessWidget {
   const Profil({super.key});
 
+  void ubahNama(BuildContext context, DocumentReference ref, String lama) {
+    var nama = lama;
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Ubah nama penghuni'),
+        content: TextFormField(initialValue: lama, onChanged: (v) => nama = v),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+          FilledButton(
+              onPressed: () {
+                if (nama.trim().isEmpty) return;
+                ref.update({'nama': nama.trim()});
+                Navigator.pop(c);
+              },
+              child: const Text('Simpan')),
+        ],
+      ),
+    );
+  }
+
   void tambah(BuildContext context) {
-    lepasKamera.value++;
     Navigator.push(context, MaterialPageRoute(builder: (_) => const DaftarWajah()));
   }
 
@@ -69,6 +91,10 @@ class Profil extends StatelessWidget {
                   Text(d['nama'],
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  IconButton(
+                      icon: const Icon(Icons.edit, color: biru, size: 20),
+                      onPressed: () => ubahNama(context, d.reference, d['nama'])),
                   IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                       onPressed: () async {
@@ -76,6 +102,7 @@ class Profil extends StatelessWidget {
                           await d.reference.delete();
                         }
                       }),
+                  ]),
                 ]),
               )),
             ),
@@ -114,6 +141,17 @@ class Profil extends StatelessWidget {
           for (final f in (await folderRekaman()).listSync()) {
             f.deleteSync();
           }
+        },
+      ),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        icon: const Icon(Icons.logout),
+        label: const Text('Keluar akun'),
+        onPressed: () async {
+          await FirebaseAuth.instance.signOut();
+          if (!context.mounted) return;
+          Navigator.pushAndRemoveUntil(
+              context, MaterialPageRoute(builder: (_) => const Login()), (_) => false);
         },
       ),
       judul('Tentang Aplikasi'),
