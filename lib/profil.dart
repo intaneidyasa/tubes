@@ -127,12 +127,12 @@ class Profil extends StatelessWidget {
         ]),
       ),
       judul('Data'),
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.red, minimumSize: const Size.fromHeight(50)),
-        icon: const Icon(Icons.delete_sweep),
-        label: const Text('Reset semua riwayat'),
-        onPressed: () async {
+      tombolAksi(
+        Icons.delete_sweep_rounded,
+        'Reset semua riwayat',
+        'Hapus semua kejadian dan rekaman CCTV',
+        Colors.red,
+        () async {
           if (!await konfirmasi(context, 'Hapus SEMUA riwayat dan rekaman CCTV?')) return;
           final semua = await riwayat.get();
           for (final d in semua.docs) {
@@ -141,13 +141,15 @@ class Profil extends StatelessWidget {
           for (final f in (await folderRekaman()).listSync()) {
             f.deleteSync();
           }
+          if (context.mounted) pesan(context, 'Riwayat berhasil dihapus');
         },
       ),
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        icon: const Icon(Icons.logout),
-        label: const Text('Keluar akun'),
-        onPressed: () async {
+      tombolAksi(
+        Icons.logout_rounded,
+        'Keluar akun',
+        'Keluar dari akun ini',
+        biru,
+        () async {
           await FirebaseAuth.instance.signOut();
           if (!context.mounted) return;
           Navigator.pushAndRemoveUntil(
@@ -187,3 +189,26 @@ class Profil extends StatelessWidget {
     ]);
   }
 }
+
+Widget tombolAksi(
+        IconData ikon, String teks, String sub, Color warna, VoidCallback aksi) =>
+    kartu(InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: aksi,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          CircleAvatar(
+              backgroundColor: warna.withAlpha(30), child: Icon(ikon, color: warna)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(teks,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: warna)),
+              Text(sub, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+            ]),
+          ),
+          Icon(Icons.chevron_right_rounded, color: warna),
+        ]),
+      ),
+    ));

@@ -40,7 +40,7 @@ class _LoginState extends State<Login> {
   Widget build(BuildContext context) => kerangka('Masuk', [
         isian(email, 'Email', Icons.email),
         isian(sandi, 'Kata sandi', Icons.lock, rahasia: true),
-        tombol('Masuk', proses ? null : masuk),
+        tombol('Masuk', proses ? null : masuk, memuat: proses),
         TextButton(
           onPressed: () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => const Register())),
@@ -52,42 +52,110 @@ class _LoginState extends State<Login> {
 void pesan(BuildContext context, String t) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
-Widget isian(TextEditingController c, String label, IconData ikon, {bool rahasia = false}) =>
-    Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: TextField(
-        controller: c,
-        obscureText: rahasia,
-        keyboardType: rahasia ? null : TextInputType.emailAddress,
-        decoration: InputDecoration(
-            labelText: label,
-            prefixIcon: Icon(ikon, color: biru),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
-      ),
-    );
+/// Kolom isian. Kalau [rahasia], ada ikon mata untuk melihat atau menyembunyikan isinya.
+class KolomIsian extends StatefulWidget {
+  const KolomIsian(this.c, this.label, this.ikon,
+      {super.key, this.rahasia = false, this.jenis});
+  final TextEditingController c;
+  final String label;
+  final IconData ikon;
+  final bool rahasia;
+  final TextInputType? jenis;
+  @override
+  State<KolomIsian> createState() => _KolomIsianState();
+}
 
-Widget tombol(String t, VoidCallback? aksi) => FilledButton(
+class _KolomIsianState extends State<KolomIsian> {
+  bool sembunyi = true;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextField(
+          controller: widget.c,
+          obscureText: widget.rahasia && sembunyi,
+          keyboardType: widget.jenis,
+          textCapitalization: widget.jenis == TextInputType.name
+              ? TextCapitalization.words
+              : TextCapitalization.none,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            prefixIcon: Icon(widget.ikon, color: biru),
+            suffixIcon: widget.rahasia
+                ? IconButton(
+                    tooltip: sembunyi ? 'Lihat kata sandi' : 'Sembunyikan kata sandi',
+                    icon: Icon(
+                        sembunyi ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: Colors.blueGrey),
+                    onPressed: () => setState(() => sembunyi = !sembunyi),
+                  )
+                : null,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+        ),
+      );
+}
+
+Widget isian(TextEditingController c, String label, IconData ikon,
+        {bool rahasia = false, TextInputType? jenis}) =>
+    KolomIsian(c, label, ikon,
+        rahasia: rahasia,
+        jenis: jenis ?? (rahasia ? null : TextInputType.emailAddress));
+
+Widget tombol(String t, VoidCallback? aksi, {bool memuat = false}) => FilledButton(
     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     onPressed: aksi,
-    child: Text(t));
+    child: memuat
+        ? const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+        : Text(t));
 
-Widget kerangka(String judulHalaman, List<Widget> isi) => Scaffold(
+Widget kerangka(String judulHalaman, List<Widget> isi,
+        {String? sub, bool kembali = false}) =>
+    Scaffold(
       body: Container(
         decoration: const BoxDecoration(gradient: gradasi),
-        alignment: Alignment.center,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(children: [
-            const Icon(Icons.shield, size: 80, color: Colors.white),
-            const Text('Jaga Pintu',
-                style: TextStyle(
-                    color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 24),
-            kartu(Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(children: [judul(judulHalaman), ...isi]),
-            )),
-          ]),
-        ),
+        child: Stack(children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(children: [
+                const Icon(Icons.shield, size: 80, color: Colors.white),
+                const Text('Jaga Pintu',
+                    style: TextStyle(
+                        color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 24),
+                kartu(Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(children: [
+                    judul(judulHalaman),
+                    if (sub != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Text(sub,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                      ),
+                    ...isi,
+                  ]),
+                )),
+              ]),
+            ),
+          ),
+          if (kembali)
+            SafeArea(
+              child: Builder(
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
+                ),
+              ),
+            ),
+        ]),
       ),
     );

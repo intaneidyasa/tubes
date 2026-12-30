@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'main.dart';
 
@@ -23,6 +24,10 @@ class Beranda extends StatelessWidget {
     final now = DateTime.now();
     final jam = now.hour;
     final waktu = jam < 11 ? 'Pagi' : jam < 15 ? 'Siang' : jam < 18 ? 'Sore' : 'Malam';
+    final akun = FirebaseAuth.instance.currentUser;
+    final nama = (akun?.displayName?.trim().isNotEmpty ?? false)
+        ? akun!.displayName!.trim()
+        : (akun?.email?.split('@').first ?? 'Pengguna');
     return StreamBuilder(
       stream: riwayat.orderBy('waktu', descending: true).snapshots(),
       builder: (context, snap) {
@@ -35,7 +40,7 @@ class Beranda extends StatelessWidget {
             .where((d) => now.difference(d['waktu'].toDate()).inDays < 7)
             .length;
         return ListView(padding: EdgeInsets.zero, children: [
-          header('Selamat $waktu', 'Rumahmu kami jaga', Icons.shield),
+          header('Selamat $waktu', 'Selamat datang, $nama', Icons.shield),
           Padding(
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
