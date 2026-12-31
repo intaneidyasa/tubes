@@ -122,8 +122,7 @@ Widget kerangka(String judulHalaman, List<Widget> isi,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(children: [
-                const Icon(Icons.shield, size: 80, color: Colors.white),
-                const Text('Jaga Pintu',
+              Image.asset('assets/logo/icon.png', width: 100, height: 100, fit: BoxFit.contain,),                const Text('Jaga Pintu',
                     style: TextStyle(
                         color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 24),

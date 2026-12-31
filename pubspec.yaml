@@ -25,10 +25,13 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_native_splash: ^2.4.8
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
   assets:
+    - assets/logo/
     - assets/asing.mpeg
     - assets/masker.wav
     - assets/siren.mpeg
@@ -41,3 +44,21 @@ flutter:
     - assets/wajah.tflite
     - assets/wajah_labels.txt
     - assets/mobilefacenet.tflite
+
+flutter_native_splash:
+  color: "#000000"
+  image: assets/logo/logo.png
+  android: true
+  ios: false
+
+  android_12:
+    color: "#000000"
+    image: assets/logo/logo.png
+    icon_background_color: "#000000"
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/logo/logo.png"
+  adaptive_icon_background: "#0B2545"
+  adaptive_icon_foreground: "assets/logo/icon-foreground.png"

@@ -29,7 +29,7 @@ class _SplashScreenState extends State<SplashScreen> {
         width: double.infinity,
         decoration: const BoxDecoration(gradient: gradasi),
         child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(Icons.shield, size: 110, color: Colors.white),
+          Image(image: AssetImage('assets/logo/icon.png'), width: 130, height: 130),
           SizedBox(height: 16),
           Text('Jaga Pintu',
               style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
