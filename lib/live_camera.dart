@@ -248,7 +248,8 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
   }
 
   int putaran = 0, lamaMs = 0;
-  List<Objek> pintu = []; // gagang tidak bergerak, cukup dicek sesekali
+  List<Objek> pintu = []; // hasil model pintu terakhir
+  bool orangTadi = false; // ada orang di frame sebelumnya
 
   Future<void> proses(CameraImage img) async {
     if (sibuk || !mounted) return;
@@ -258,10 +259,11 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       final (input, b) = siapkan(img, putar);
       final hasil = [
         ...await models[0].deteksi(input),
-        // model pintu: tiap 5 putaran, atau terus selama gagang belum ketemu
-        ...(pintu = (putaran++ % 5 == 0 || pintu.isEmpty)
+        // model pintu: tiap frame saat ada orang (kotak gagang harus pas),
+        // sesekali saja kalau tidak ada orang
+        ...(pintu = (orangTadi || putaran++ % 5 == 0)
             ? await models[1].deteksi(input)
-            : pintu),
+            : []),
         ...await models[2].deteksi(input),
       ];
       // Tanpa orang, deteksi masker dibuang. Kelas yang tidak dipakai juga dibuang.
@@ -271,6 +273,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
           (o.label.startsWith('person-') && (!adaOrang || o.skor < 0.85)) ||
           o.label == 'Door' ||
           o.label == 'car');
+      orangTadi = adaOrang;
       if (hasil.any((o) => o.label.startsWith('human'))) {
         hasil.addAll(await models[3].deteksi(input));
       }
@@ -308,10 +311,15 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       cek(jenisKejadian[1], o.skor, batasDetik);
     }
     for (final g in cari('Handle-Door')) {
-      if (orang.any((o) => o.kotak.overlaps(g.kotak))) cek(jenisKejadian[2], g.skor, 2);
+      // Gagang asli itu kecil, dan harus berada di dekat/di dalam kotak orang
+      final luas = g.kotak.width * g.kotak.height / (ukuran * ukuran);
+      if (luas < 0.0005 || luas > 0.06) continue;
+      if (orang.any((o) => o.kotak.inflate(30).contains(g.kotak.center))) {
+        cek(jenisKejadian[2], g.skor, 1);
+      }
     }
     for (final o in cari('human_lockunlocking')) {
-      cek(jenisKejadian[2], o.skor, 2);
+      cek(jenisKejadian[2], o.skor, 1);
     }
     for (final s in [...cari('gun'), ...cari('weapon')]) {
       if (s.skor >= 0.6) cek(jenisKejadian[3], s.skor, 0);
