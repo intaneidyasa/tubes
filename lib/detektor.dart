@@ -17,8 +17,8 @@ const ambang = {
   'Handle-Door': 0.35,
   'gun': 0.4,
   'weapon': 0.4,
-  'human_brakingdoor': 0.75,
-  'human_lockunlocking': 0.75,
+  'human_brakingdoor': 0.5,
+  'human_lockunlocking': 0.5,
 };
 
 const ukuran = 640;

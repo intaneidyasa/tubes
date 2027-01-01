@@ -42,7 +42,7 @@ Future<void> main() async {
     return;
   }
   runApp(MaterialApp(
-    title: 'Jaga Pintu',
+    title: 'VIGORA',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: biru, primary: biru),

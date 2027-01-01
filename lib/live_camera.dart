@@ -143,7 +143,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
   void cek(String jenis, double akurasi, int detik) {
     final now = DateTime.now();
     final last = terakhir[jenis];
-    if (last == null || now.difference(last).inMilliseconds > 5000) mulai[jenis] = now;
+    if (last == null || now.difference(last).inMilliseconds > 10000) mulai[jenis] = now;
     terakhir[jenis] = now;
     if (now.difference(mulai[jenis]!).inSeconds < detik) return;
     final a = alarm[jenis];
@@ -247,21 +247,28 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     }
   }
 
+  int putaran = 0, lamaMs = 0;
+  List<Objek> pintu = []; // gagang tidak bergerak, cukup dicek sesekali
+
   Future<void> proses(CameraImage img) async {
     if (sibuk || !mounted) return;
     sibuk = true;
+    final mulaiProses = DateTime.now();
     try {
       final (input, b) = siapkan(img, putar);
       final hasil = [
         ...await models[0].deteksi(input),
-        ...await models[1].deteksi(input),
+        // model pintu: tiap 5 putaran, atau terus selama gagang belum ketemu
+        ...(pintu = (putaran++ % 5 == 0 || pintu.isEmpty)
+            ? await models[1].deteksi(input)
+            : pintu),
         ...await models[2].deteksi(input),
       ];
       // Tanpa orang, deteksi masker dibuang. Kelas yang tidak dipakai juga dibuang.
       final adaOrang = hasil
           .any((o) => o.label.startsWith('human') || o.label == 'face hiding');
       hasil.removeWhere((o) =>
-          (o.label.startsWith('person-') && (!adaOrang || o.skor < 0.7)) ||
+          (o.label.startsWith('person-') && (!adaOrang || o.skor < 0.85)) ||
           o.label == 'Door' ||
           o.label == 'car');
       if (hasil.any((o) => o.label.startsWith('human'))) {
@@ -272,6 +279,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
           final nama = kenali(pengenal!.kode(input, w.kotak), daftar);
           if (nama != null) percaya(nama, w.kotak.center, hasil);
         }
+        lamaMs = DateTime.now().difference(mulaiProses).inMilliseconds;
         nilai(hasil);
         setState(() {
           objek = hasil;
@@ -386,7 +394,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
                     left: 10,
                     top: 10,
                     child: label(
-                        '${p(n.day)}/${p(n.month)}/${n.year}  ${p(n.hour)}:${p(n.minute)}:${p(n.second)}')),
+                        '${p(n.day)}/${p(n.month)}/${n.year}  ${p(n.hour)}:${p(n.minute)}:${p(n.second)}  •  ${(lamaMs / 1000).toStringAsFixed(1)} dtk/deteksi')),
               ]),
             ))),
           ),

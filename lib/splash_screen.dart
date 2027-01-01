@@ -31,9 +31,9 @@ class _SplashScreenState extends State<SplashScreen> {
         child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Image(image: AssetImage('assets/logo/icon.png'), width: 130, height: 130),
           SizedBox(height: 16),
-          Text('Jaga Pintu',
-              style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
-          Text('Keamanan rumah berbasis AI', style: TextStyle(color: Colors.white70)),
+          Text('VIGORA',style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
+          Text('Perlindungan pintar, rumah lebih aman', style: TextStyle(color: Colors.white, fontSize: 14)),
+          Text('Keamanan rumah berbasis AI', style: TextStyle(color: Colors.white70, fontSize: 12)),
           SizedBox(height: 40),
           CircularProgressIndicator(color: toska),
         ]),

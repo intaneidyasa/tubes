@@ -199,7 +199,7 @@ class Profil extends StatelessWidget {
       judul('Tentang Aplikasi'),
       kartu(const ListTile(
         leading: Icon(Icons.shield, color: toska),
-        title: Text('Jaga Pintu'),
+        title: Text('VIGORA'),
         subtitle: Text(
             'Aplikasi keamanan rumah berbasis computer vision yang mendeteksi aktivitas mencurigakan di depan pintu, membunyikan alarm, dan mencatat riwayat.'),
       )),
