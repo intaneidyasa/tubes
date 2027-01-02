@@ -57,7 +57,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
   Future<void> mulaiKamera() async {
     try {
       await kameraDilepas; // tunggu kamera sebelumnya benar-benar lepas
-      // Hanya rekaman TANPA peringatan yang dihapus setelah 3 hari
+      // Hanya rekaman tanpa peringatan yang dihapus setelah 3 hari
       try {
         final penting = (await riwayat.get())
             .docs
@@ -70,7 +70,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
           }
         }
       } catch (_) {
-        // Riwayat tidak terbaca: jangan hapus apa pun
+        // Riwayat tidak terbaca jangan hapus apa pun
       }
       models.add(await Model.muat('mencurigakan', kelasKeamanan));
       models.add(await Model.muat('pintu', kelasPintu));
@@ -104,7 +104,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     await kamera!.startVideoRecording(onAvailable: proses);
   }
 
-  // Simpan potongan rekaman, lalu (jika lanjut) mulai potongan baru
+  // Simpan potongan rekaman, lalu mulai potongan baru
   Future<void> gantiSegmen(bool lanjut) async {
     final k = kamera;
     if (k == null || atur) return;
@@ -445,7 +445,7 @@ class Kotak extends CustomPainter {
   final List<Objek> objek;
   final Bingkai? bingkai;
 
-  // Hanya untuk tampilan: satu kotak per benda, yang paling penting didahulukan
+  // Hanya untuk tampilan satu kotak per benda, yang paling penting didahulukan
   List<Objek> ringkas() {
     const sembunyi = {'car', 'Door', 'face', 'human in hurry', 'person-without-mask'};
     const penting = ['gun', 'weapon', 'human_brakingdoor', 'face hiding',

@@ -5,9 +5,8 @@ import 'package:flutter_litert/flutter_litert.dart' show Interpreter;
 import 'package:image/image.dart' as img;
 import 'detektor.dart';
 
-const batasMirip = 0.4; // naikkan jika orang asing dikira penghuni
+const batasMirip = 0.4; 
 
-/// Potong wajah dari gambar 640x640 (format input model) menjadi n x n
 img.Image potongWajah(Float32List data, Rect kotak, [int n = 128]) {
   const luas = ukuran * ukuran;
   final hasil = img.Image(width: n, height: n);
