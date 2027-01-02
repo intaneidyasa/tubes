@@ -270,7 +270,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       final adaOrang = hasil
           .any((o) => o.label.startsWith('human') || o.label == 'face hiding');
       hasil.removeWhere((o) =>
-          (o.label.startsWith('person-') && (!adaOrang || o.skor < 0.85)) ||
+          (o.label.startsWith('person-') && o.skor < (adaOrang ? 0.5 : 0.7)) ||
           o.label == 'Door' ||
           o.label == 'car');
       orangTadi = adaOrang;
@@ -302,10 +302,10 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
     Iterable<Objek> cari(String k) => r.where((e) => e.label == k);
     final orang = r.where((e) => e.label.startsWith('human'));
     for (final m in cari('face hiding')) {
-      cek(jenisKejadian[0], m.skor, 2);
+      cek(jenisKejadian[0], m.skor, 1);
     }
     for (final m in cari('person-with-mask')) {
-      cek(jenisKejadian[5], m.skor, 2);
+      cek(jenisKejadian[5], m.skor, 1);
     }
     for (final o in [...orang, ...cari('face hiding')]) {
       cek(jenisKejadian[1], o.skor, batasDetik);
@@ -319,7 +319,7 @@ class _LiveCameraState extends State<LiveCamera> with WidgetsBindingObserver {
       }
     }
     for (final o in cari('human_lockunlocking')) {
-      cek(jenisKejadian[2], o.skor, 1);
+      cek(jenisKejadian[2], o.skor, 0);
     }
     for (final s in [...cari('gun'), ...cari('weapon')]) {
       if (s.skor >= 0.6) cek(jenisKejadian[3], s.skor, 0);

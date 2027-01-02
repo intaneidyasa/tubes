@@ -13,12 +13,13 @@ const kelasWajah = ['face'];
 const minAkurasi = 0.6;
 // Ambang khusus: yang sering salah diperketat, yang jarang muncul dilonggarkan
 const ambang = {
-  'face hiding': 0.6,
+  'face hiding': 0.2,
+  'person-with-mask': 0.5,
   'Handle-Door': 0.4,
   'gun': 0.4,
   'weapon': 0.4,
   'human_brakingdoor': 0.5,
-  'human_lockunlocking': 0.5,
+  'human_lockunlocking': 0.35,
 };
 
 const ukuran = 640;
